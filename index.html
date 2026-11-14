@@ -1163,6 +1163,7 @@ function showIndividual(id){
       ${etaInfo&&etaInfo.stalled?`<div class="detail-item" style="grid-column:1/-1;background:var(--surface2)"><div class="detail-lbl">距50g目標預估</div><div class="detail-val" style="color:var(--muted)">近期體重停滯（可能已成體），暫無法推估達標時間</div></div>`:''}
     </div>
     ${chartHtml}
+    ${triAnalysisBlock(triAssess(ind,logs),'screen')}
     <div class="section-hdr" style="margin-top:12px">最近記錄</div>
     <div style="background:var(--surface2);border-radius:10px;overflow:hidden;margin-top:8px">
       ${logs.length===0?'<div style="padding:14px;color:var(--muted);font-size:13px">尚無記錄，請在培育日誌頁新增。</div>':
@@ -1195,6 +1196,56 @@ function switchTabDirect(tab,preselect){
   if(preselect) document.getElementById('logIndividual').value=preselect;
   onLogIndividualChange();
   renderLogs();
+}
+
+// ═══════════════════════════════════════════
+//  三指標交叉分析（體重 × 未吃率 × 蛻皮）— 計算與渲染共用（PDF 履歷 + 螢幕詳情）
+// ═══════════════════════════════════════════
+// 純計算：回傳資料物件或 null（logs<2）。全依現有資料，資料不足據實說明、不臆造
+function triAssess(ind,logs){
+  if(!ind||!logs||logs.length<2) return null;
+  const wLatest=logs[logs.length-1].weight, wPrev=logs[logs.length-2].weight;
+  const wDelta=+(wLatest-wPrev).toFixed(1), wNet=+(wLatest-logs[0].weight).toFixed(1);
+  const wTrend=wDelta>0.5?'上升':wDelta<-0.5?'下降':'持平';
+  const uAll=logs.filter(l=>unfedRateOf(l)!=null);
+  const uLast=uAll.length?uAll[uAll.length-1]:null;
+  const uRate=uLast?unfedRateOf(uLast):null;
+  const uUnfed=uLast?+uLast.unfed:null;
+  const uPrev=uAll.length>=2?unfedRateOf(uAll[uAll.length-2]):null;
+  const uTrendTxt=(uRate!=null&&uPrev!=null)?(uRate>uPrev+0.01?'升高':uRate<uPrev-0.01?'下降':'持平'):null;
+  const sheds=shedDatesOf(ind.id);
+  const lastShedD=sheds.length?sheds[sheds.length-1]:null;
+  const _t0=new Date(); _t0.setHours(0,0,0,0);
+  const shedDays=lastShedD?Math.round((_t0-new Date(lastShedD+'T00:00:00'))/86400000):null;
+  const recentShed=shedDays!=null&&shedDays>=0&&shedDays<=14;
+  const thr=ind.species==='amyae'?(ind.sex==='F'?50:ind.sex==='M'?35:null):null;
+  const wBad=wTrend==='下降', uBad=uRate!=null&&uRate>0.5, uWarn=uRate!=null&&uRate>0.25&&uRate<=0.5;
+  let sev,level,verdict;
+  if(uRate==null){
+    if(wBad){ sev='yellow'; level='⚠️ 觀察'; verdict='體重下降，但尚無「未吃餐數」記錄、無法交叉判斷食慾。建議開始記錄每期未吃餐數，並檢查餌料尺寸（是否達頭寬）與 gut-load。'; }
+    else { sev='green'; level='✅ 穩定'; verdict='體重'+wTrend+'；尚無未吃餐數記錄。建議開始記錄未吃餐數以啟用三指標交叉判斷。'; }
+  } else if(wBad&&uBad&&!recentShed){ sev='red'; level='🔴 警示'; verdict='三指標同時惡化：體重下降 ＋ 未吃率偏高（'+Math.round(uRate*100)+'%）且近期無蛻皮可解釋。建議檢查餌料尺寸與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、恢復正常餵食）。';
+  } else if((wBad||uBad)&&recentShed){ sev='yellow'; level='⚠️ 觀察（蛻皮期）'; verdict='近 '+shedDays+' 天內有蛻皮，期間食慾／體重短期波動屬正常。體重'+wTrend+(uRate!=null?('、未吃率 '+Math.round(uRate*100)+'%'):'')+'，持續追蹤，蛻皮後應回穩。';
+  } else if(wBad||uBad||uWarn){ sev='yellow'; level='⚠️ 觀察'; verdict='單一指標偏弱：'+[wBad?'體重下降':'',uBad?('未吃率偏高 '+Math.round(uRate*100)+'%'):uWarn?('未吃率 '+Math.round(uRate*100)+'% 需留意'):''].filter(Boolean).join('、')+'。建議持續記錄、留意是否連續 ≥2 次未吃，並檢視餌料尺寸與 gut-load。';
+  } else { sev='green'; level='✅ 狀態良好'; verdict='三指標健康：體重'+wTrend+'、未吃率低（'+Math.round(uRate*100)+'%）'+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。'; }
+  return {wLatest,wDelta,wNet,wTrend,thr,uRate,uUnfed,uTrendTxt,lastShedD,shedDays,recentShed,sev,level,verdict};
+}
+// 渲染分析卡。mode: 'pdf'（列印 hex 淺底）/ 'screen'（深色主題 CSS var）
+function triAnalysisBlock(a,mode){
+  if(!a) return '';
+  const P=mode==='pdf'
+    ?{box:'background:#faf8f4;border:1px solid #ece8e1',lbl:'#888',w:'#c9953a',u:'#dc2626',s:'#7c3aed',txt:'#555',vtxt:'#333',sev:{red:'#dc2626',yellow:'#d97706',green:'#16a34a'},vbg:{red:'#dc262614',yellow:'#d9770614',green:'#16a34a14'}}
+    :{box:'background:var(--surface2);border:1px solid var(--border)',lbl:'var(--muted)',w:'var(--accent)',u:'var(--red)',s:'var(--purple)',txt:'var(--muted)',vtxt:'var(--text)',sev:{red:'var(--red)',yellow:'var(--yellow)',green:'var(--green)'},vbg:{red:'rgba(239,68,68,.12)',yellow:'rgba(245,158,11,.12)',green:'rgba(34,197,94,.12)'}};
+  const col=P.sev[a.sev], vbg=P.vbg[a.sev];
+  return `<div style="margin-top:14px;padding:12px 14px;border-radius:8px;${P.box}">
+    <div style="font-size:10px;color:${P.lbl};font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px">三指標交叉分析 · Auto Analysis</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;font-size:11px">
+      <div><div style="color:${P.w};font-weight:700;margin-bottom:2px">體重</div><div style="color:${P.txt};line-height:1.5">${a.wLatest}g（${a.wTrend}，前次 ${a.wDelta>=0?'+':''}${a.wDelta}g；期間淨 ${a.wNet>=0?'+':''}${a.wNet}g）${a.thr?'<br>門檻 '+a.thr+'g · '+(a.wLatest>=a.thr?'已達':'未達'):''}</div></div>
+      <div><div style="color:${P.u};font-weight:700;margin-bottom:2px">未吃率</div><div style="color:${P.txt};line-height:1.5">${a.uRate!=null?(Math.round(a.uRate*100)+'%（'+a.uUnfed+'/12'+(a.uTrendTxt?'，較前'+a.uTrendTxt:'')+'）'):'尚無記錄'}</div></div>
+      <div><div style="color:${P.s};font-weight:700;margin-bottom:2px">蛻皮</div><div style="color:${P.txt};line-height:1.5">${a.lastShedD?(formatDate(a.lastShedD)+'<br>距今 '+a.shedDays+' 天'):'尚無記錄'}</div></div>
+    </div>
+    <div style="margin-top:10px;padding:8px 10px;background:${vbg};border-left:3px solid ${col};border-radius:4px;font-size:12px;line-height:1.6;color:${P.vtxt}"><b style="color:${col}">${a.level}</b> — ${a.verdict}</div>
+  </div>`;
 }
 
 // ═══════════════════════════════════════════
@@ -1246,6 +1297,9 @@ function exportIndividualPDF(id){
       ${uDots}${dots}${legend}
     </svg>`;
   }
+
+  // 三指標交叉自動分析（列印版，hex 配色）—— 計算與渲染共用 triAssess / triAnalysisBlock
+  const triAnalysisHtml=triAnalysisBlock(triAssess(ind,logs),'pdf');
 
   // Breeding readiness bar
   let readinessHtml='';
@@ -1388,7 +1442,7 @@ function exportIndividualPDF(id){
       <thead><tr><th>日期</th><th>體重</th><th>增減</th><th>未吃/食慾</th><th>主食</th><th>補充劑</th><th>備註</th></tr></thead>
       <tbody>${logRows}</tbody>
     </table>
-    ${logs.length>=2?`<div class="pp-chart"><div class="pp-sec" style="margin-top:22px">體重趨勢 · Weight Trend</div>${chartSvg}</div>`:''}
+    ${logs.length>=2?`<div class="pp-chart"><div class="pp-sec" style="margin-top:22px">三指標走勢 · Weight × Unfed-rate × Shed</div>${chartSvg}${triAnalysisHtml}</div>`:''}
     <div class="pp-footer">
       <div class="pp-footer-brand">陽台人水族企業社 · TAIWAN CB</div>
       <div class="pp-footer-note">本文件由數位管理系統自動產出，僅供交易參考使用<br>${ind.id} · ${today}</div>
