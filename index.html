@@ -430,18 +430,22 @@ button:active{opacity:.75}
   <div class="goal-card">
     <h4>🗓️ 逐月繁殖排程（2026/7 → 2027/12，桃園室內）</h4>
     <div style="font-size:12px;color:var(--muted);line-height:1.7;margin:-4px 0 12px">
-      關鍵路徑＝母體體重：<b style="color:var(--text)">只有 11 月底達 ≥50g 且健康的母體</b>才進入 12 月冷卻與 2027/3 配對；33–35g 邊際母體本季不參賽、續養至 2028。<br>
+      關鍵路徑＝母體體重：<b style="color:var(--text)">只有 11 月底達 ≥50g 建議（最低 ≥45g）且健康的母體</b>才入列降溫、進 2027/3 配對；33–35g 邊際母體本季不參賽、續養至 2028。<br>
+      <b style="color:var(--text)">降溫採「不完全降溫法」</b>：熱點全程維持 30–31°C、不斷食（靠自然室溫＋光照縮短＋減餵頻率觸發）。前置坡 12/15 → 深冷 1/1–2/28（約 8 週）→ 回溫 3/1–3/15 → 配對 3/16 起。<br>
       台灣情境最大風險不是低溫，而是<b style="color:var(--text)">濕度（全年 77–83%）與颱風停電</b>——除濕機／UPS／溫濕度監控的優先級高於部分加溫燈光。
     </div>
     <div id="breedSchedule"></div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
       <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:4px"></span>階段一 增重備戰</span>
-      <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--blue);margin-right:4px"></span>階段二 冷卻</span>
+      <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--blue);margin-right:4px"></span>階段二 降溫</span>
       <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--purple);margin-right:4px"></span>階段三 配對產卵</span>
       <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--yellow);margin-right:4px"></span>階段四 孵化育幼出貨</span>
       <span>🚩 = 關鍵決策節點</span>
     </div>
   </div>
+
+  <!-- 主櫃降溫逐日流程（折疊） -->
+  <div class="goal-card" id="coolingDaily"></div>
 
   <!-- 配對前檢查清單 -->
   <div class="goal-card">
@@ -2102,19 +2106,60 @@ function renderBusiness(){
   renderWeightLadder();
   renderMaleWeightLadder();
   renderSchedule();
+  renderCoolingDaily();
   renderChecklists();
+}
+// 主櫃降溫逐日流程（不完全降溫法）— 折疊式逐日表。資料源：陽台人-主櫃降溫逐日流程_對齊台灣氣候版.docx
+// 每列 [日期, 光照h, 餵食日(1/0)]；熱點全程 30–31°C、份量一律頭寬量、全程不斷食
+const COOL_SLOPE=[['12/15(二)',11.5,0],['12/16(三)',11.5,1],['12/17(四)',11.5,0],['12/18(五)',11.5,1],['12/19(六)',11,0],['12/20(日)',11,0],['12/21(一)',11,0],['12/22(二)',11,0],['12/23(三)',11,1],['12/24(四)',10.5,0],['12/25(五)',10.5,0],['12/26(六)',10.5,0],['12/27(日)',10.5,0],['12/28(一)',10.5,1],['12/29(二)',10,0],['12/30(三)',10,0],['12/31(四)',10,0]];
+const COOL_REWARM=[['3/1(一)',11,0],['3/2(二)',11,0],['3/3(三)',11,1],['3/4(四)',11,0],['3/5(五)',11,1],['3/6(六)',12,0],['3/7(日)',12,0],['3/8(一)',12,1],['3/9(二)',12,0],['3/10(三)',12,1],['3/11(四)',13,0],['3/12(五)',13,1],['3/13(六)',13,0],['3/14(日)',13,0],['3/15(一)',13,1]];
+const COOL_DEEP_FEED=['1/2(六)','1/7(四)','1/12(二)','1/17(日)','1/22(五)','1/27(三)','2/1(一)','2/6(六)','2/11(四)','2/16(二)','2/21(日)','2/26(五)'];
+function renderCoolingDaily(){
+  const el=document.getElementById('coolingDaily'); if(!el||el.dataset.built) return;
+  el.dataset.built='1'; // 靜態內容，建一次即可
+  const dayTbl=(rows,feedTxt,sprayFeed,sprayIdle)=>`<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
+    <thead><tr style="color:var(--muted);text-align:left">
+      <th style="padding:4px 6px;border-bottom:1px solid var(--border);font-weight:700">日期</th>
+      <th style="padding:4px 6px;border-bottom:1px solid var(--border);font-weight:700">光照</th>
+      <th style="padding:4px 6px;border-bottom:1px solid var(--border);font-weight:700">餵食</th>
+      <th style="padding:4px 6px;border-bottom:1px solid var(--border);font-weight:700">噴水·濕度</th>
+    </tr></thead><tbody>${rows.map(([d,l,f])=>`<tr style="${f?'background:rgba(201,149,58,.08)':''}">
+      <td style="padding:4px 6px;border-bottom:1px solid var(--surface3);white-space:nowrap">${d}</td>
+      <td style="padding:4px 6px;border-bottom:1px solid var(--surface3)">${l}h</td>
+      <td style="padding:4px 6px;border-bottom:1px solid var(--surface3);color:${f?'var(--accent2)':'var(--muted)'};font-weight:${f?'700':'400'}">${f?feedTxt:'—'}</td>
+      <td style="padding:4px 6px;border-bottom:1px solid var(--surface3);color:var(--muted)">${f?sprayFeed:sprayIdle}</td>
+    </tr>`).join('')}</tbody></table>`;
+  const stageHdr=(c,t)=>`<div style="font-size:12px;font-weight:800;letter-spacing:.5px;color:${c};margin:14px 0 2px">${t}</div>`;
+  const note=t=>`<div style="font-size:11px;color:var(--muted);line-height:1.5">${t}</div>`;
+  el.innerHTML=`<details>
+    <summary style="cursor:pointer;font-size:15px;font-weight:700;color:var(--text);list-style:none">📋 主櫃降溫逐日流程（不完全降溫法 · 點開看逐日）</summary>
+    <div style="font-size:11px;color:var(--muted);line-height:1.6;margin:8px 0 4px;padding:8px 10px;background:var(--surface2);border-radius:8px">
+      全程固定：<b style="color:var(--text)">熱點 30–31°C 不動</b>、份量一律<b style="color:var(--text)">頭寬量</b>（獵物≤守宮頭寬）、<b style="color:var(--text)">全程不斷食</b>。降溫靠自然室溫＋光照縮短＋減餵頻率。除濕機持續、表面乾、躲避屋留一小塊微濕區、常備淺水盤（冬天不做溫水泡澡）。<span style="color:var(--accent2)">■ 金底列＝餵食日</span>。
+    </div>
+    ${stageHdr('var(--green)','階段一　前置緩坡　12/15 → 12/31')}
+    ${note('室溫順台灣自然下降（約 14–18°C）。光照 11.5h 順縮到 10h；餵食由 3 次/週收到每 5 天一次。')}
+    ${dayTbl(COOL_SLOPE,'餵食（頭寬量）','餵食時噴一次','表面乾')}
+    ${stageHdr('var(--blue)','階段二　深冷維持　1/1 → 2/28（約 8 週）')}
+    ${note('設定固定不逐日調：光照 10h、熱點 30–31°C、室溫全靠自然（寒流低點 8–10°C 可接受）、餵食每 5 天一次頭寬量、餵食時噴一次水。每日逐隻巡檢活力與體型，變瘦/異常即移急救櫃。')}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${COOL_DEEP_FEED.map(d=>`<span style="font-size:11px;background:rgba(201,149,58,.12);color:var(--accent2);padding:2px 8px;border-radius:10px;white-space:nowrap">🍽 ${d}</span>`).join('')}</div>
+    ${stageHdr('var(--purple)','階段三　回溫·漸出　3/1 → 3/15')}
+    ${note('室溫自然回暖（約 16–20°C）。光照由 11h 逐步拉到 13–14h（拉過基線、模擬夏季）；餵食由每 5 天 → 2 次/週 → 回週一三五；噴水增至 2–3 次/週模擬春雨。回升的光照＋回暖＋加餐才是繁殖觸發訊號。')}
+    ${dayTbl(COOL_REWARM,'恢復餵食','噴水 2–3 次/週（模擬春雨）','噴水增加；濕度回升')}
+    ${stageHdr('var(--accent2)','階段四　配對　3/16 起')}
+    ${note('光照維持 13–14h、正常餵食與濕度；個體體況回穩後開始配對。配對前再秤一次重確認（入列門檻看 11 月降溫前體重，配對看回溫後體重）。')}
+  </details>`;
 }
 // 逐月繁殖排程（依《桃園室內繁殖 2026–2027 逐月排程與氣候適配總表》）
 const SCHEDULE=[
   {ym:'2026 · 7月',phase:1,title:'建立基線與增重啟動',ops:'全群秤重建檔、啟動集中增重。日熱點 30–32°C／涼區 24–26°C／夜 20–23°C、光照 12h、濕度目標 40–50%；母體每週 3–4 次少量多餐、每餐補鈣、每週綜合維他命、餌料 gut-load。設定「至 11 月需增重克數」目標。',climate:'颱風季開始、高溫高濕，留意停電。',watch:'一次投餵過多致緊迫拒食；餌料未 gut-load 造成鈣磷失衡。'},
   {ym:'2026 · 8月',phase:1,title:'增重高峰＋颱風防護',ops:'維持增重曲線、密切監測月增幅；除濕機全開維持房間 ≤55%（8 月最濕，約 244mm／濕度 82.7%）。做颱風季應變演練，識別「增重停滯」個體查健康／寄生蟲。',watch:'颱風來襲前未備妥備援電力與飲水。'},
   {ym:'2026 · 9月',phase:1,title:'設備採購落地＋期中體重關卡',gate:'期中體重',ops:'執行約 70,000 元設備採購（優先：孵化器＋孵化器 UPS＋斷電警報＋房間級除濕機＋多點溫濕度記錄器）。期中體重評估：估算 11 月底可達 ≥50g 母數、初判首季規模。',watch:'把預算全押孵化器與燈光、忽略除濕機／UPS／監控——台灣情境下這三者才是成敗關鍵。'},
-  {ym:'2026 · 10月',phase:1,title:'增重收尾＋健康總檢',ops:'最後衝刺增重；安排糞檢與體況評估。列「候選冷卻名單」＋公體配對名單（≥30g）。天氣轉乾（雨日最少）。',watch:'帶病或帶寄生蟲個體進入冷卻——免疫下降會使潛在感染爆發。'},
-  {ym:'2026 · 11月',phase:2,title:'GO/NO-GO 決策＋冷卻前置',gate:'GO/NO-GO',ops:'月初最終秤重：≥50g 且健康＝入選，<50g 或體況不佳＝退出本季續養。名單確定後停食 1–2 週淨空腸道；光照由 12h 每日漸縮、2 週內降至 10h；日熱點逐步下調。',climate:'東北季風增強、氣溫下滑，利於後續降溫。',watch:'體重「差一點」就放行；驟降溫或驟停食。'},
-  {ym:'2026 · 12月',phase:2,title:'冷卻期開始（第 1 個月）',ops:'關主加溫、以空調＋環境低溫維持 15–18°C；光照 10h、不餵食（<18°C 無法消化）、每週輕噴 1–2 次供飲；房間濕度壓至 30–40%。放置溫濕度記錄器（datalogger）。每週秤重，下降 >10% 立即中止並就醫。',watch:'除濕機發熱與降溫設備互相打架致溫度忽高忽低；密閉不通風致 CO₂／黴菌累積。'},
-  {ym:'2027 · 1月',phase:2,title:'冷卻期（第 2 個月，最冷月）',ops:'延續 15–18°C、10h 光照、不餵食、輕噴供飲。1 月最冷（夜約 12–13°C）自然低溫最有利，但防寒流跌破 15°C 太多，必要時空調微加溫托底。週秤重（<10% 規則）。',watch:'忽略呼吸道早期徵兆（張口呼吸／鼻涕／氣泡＝立即升溫就醫）；濕度回升未察覺。'},
-  {ym:'2027 · 2月',phase:2,title:'結束冷卻＋回溫',gate:'回溫後配對資格',ops:'約 2 月中（累積 2–2.5 個月）漸進升溫，一週內回到日熱點 26–28°C、光照延長至 14h；回溫後大量餵食＋每次補鈣，母體開始「充能」。確認恢復進食、活力、體重回穩才列入 3 月配對。',watch:'回溫太快或立即配對——應先「重餵約 1 個月」再配對；未恢復者延後或退出。'},
-  {ym:'2027 · 3月',phase:3,title:'首次配對（輪流合籠）',ops:'公體輪流移入各單獨母體箱短暫合籠、觀察交配後分開（避免群養與雄性打鬥）。母體每次補鈣、箱內常備一小皿純鈣（無 D3）供自由取食。日間 26–28°C、14h 光照。記錄每組配對日期。',climate:'3 月偏涼、濕度中等，適合作業。',watch:'合籠時間過長致緊迫或咬傷；未記錄配對日程（產卵窗約交配後 1 個月）。'},
+  {ym:'2026 · 10月',phase:1,title:'增重收尾＋健康總檢',ops:'最後衝刺增重；安排糞檢與體況評估。列「候選降溫名單」＋公體配對名單（≥30g）。天氣轉乾（雨日最少）。',watch:'帶病或帶寄生蟲個體進入降溫——免疫下降會使潛在感染爆發（本法雖不斷食，仍須先排除病蟲）。'},
+  {ym:'2026 · 11月',phase:2,title:'GO/NO-GO 入列門檻（秤重定人選）',gate:'GO/NO-GO',ops:'月底前最終秤重，定本輪降溫人選：母 ≥45g 最低門檻／≥50g 建議／≥60g 最佳；未達或體況不佳＝本季不進降溫、照常養。F-027、M-009 等健康個案列 12 月健檢再定；任何一隻過程中變瘦或異常即移急救櫃（熱點 30–32°C、恢復正常餵食）。本月仍維持正常飼養（熱點 30–31°C、週一三五頭寬量），降溫從 12/15 前置緩坡才起，11 月不提早停食或降溫。',climate:'東北季風增強、氣溫下滑，為 12 月自然降溫鋪路。',watch:'體重「差一點」就放行；或在 11 月就提早停食／降溫（本法不斷食、不主動控溫）。'},
+  {ym:'2026 · 12月',phase:2,title:'前置緩坡（12/15→12/31）',ops:'12/15 起進入前置緩坡（非深冷，只是準備）：光照由 ~11.5h 順縮到 10h；餵食頻率由週一三五慢慢收到每 5 天一次、份量維持頭寬量不減（減頻率、不減份量）；熱點全程維持 30–31°C 不動；室溫順台灣自然下降（約 14–18°C）；除濕機持續、表面乾、濕度 40–50%，躲避屋保留一小塊微濕區。放置溫濕度記錄器。',climate:'12 月中氣溫自然下探，配合緩坡、不靠設備急降。',watch:'誤把前置坡當深冷而急降；光照低於 10h；份量跟著餐數一起減（應只減頻率）。'},
+  {ym:'2027 · 1月',phase:2,title:'深冷維持（1/1→2/28 · 第1月，最冷）',ops:'深冷期（約 8 週）壓在台灣最冷窗口，設定幾乎固定、不逐日調，每天只做觀察與定期餵食：光照維持 10h（勿低於）；熱點維持 30–31°C（安全網，室溫再冷牠們都能回熱點消化取暖）；室溫全靠自然，寒流低點 8–10°C 可接受；餵食每 5 天一次、份量頭寬量、餵食時噴一次水；全程不斷食。每日逐隻巡檢活力與體型。',climate:'1 月最冷；僅連日持續 <10°C 又見異狀，才微量暖氣托底 10–13°C（罕用備案）。',watch:'變瘦／異常未即時移急救櫃；呼吸道徵兆（張口呼吸／鼻涕／氣泡）＝立即升溫就醫；濕度回升 >65%。'},
+  {ym:'2027 · 2月',phase:2,title:'深冷維持（續 · 至 2/28 結束）',ops:'延續深冷設定不變：光照 10h、熱點 30–31°C、室溫自然（2 月寒流最強仍可接受）、每 5 天餵一次頭寬量、全程不斷食。持續除濕、表面乾、保留微濕躲避區、常備淺水盤。每日巡檢；每期記錄進食／未吃、體重、蛻皮與異常（作為第二季調整依據）。2/28 深冷結束。',climate:'2 月寒流最強，仍為有利深冷窗口；熱點溫著即安全，不用緊張。',watch:'提早回溫；忽略補水——冬天不做溫水泡澡，靠淺水盤＋微濕區，留意脫水徵兆（皮膚回彈差、眼窩凹陷、體重掉）。'},
+  {ym:'2027 · 3月',phase:3,title:'回溫漸出（3/1→3/15）＋配對起（3/16）',gate:'回溫後配對資格',ops:'3/1 起隨台灣自然回暖漸出：光照逐步拉長到 13–14h（拉過基線 12h、模擬夏季）；餵食頻率由每 5 天 → 2 次/週 → 回到週一三五，份量仍頭寬量；噴水增至 2–3 次/週模擬春雨；熱點維持 30–31°C。回升的光照＋回暖＋加餐才是繁殖觸發訊號。3/16 起、個體體況回穩後配對：公體輪流移入各單獨母體箱短暫合籠、觀察後分開（避免群養與打鬥）；配對前再秤重確認（入列看 11 月降溫前體重、配對看回溫後體重）；母體每次補鈣、箱內常備純鈣皿（無 D3）。記錄每組配對日期。',climate:'3 月中台灣才穩定回暖，故回溫不靠暖氣、等天氣自然回。',watch:'回溫太快或一回溫就配對（應先回溫漸出、體況回穩再配）；合籠過久致緊迫咬傷；未記錄配對日（產卵窗約交配後 1 個月）。'},
   {ym:'2027 · 4月',phase:3,title:'配對輪替＋首批母體抱卵',ops:'持續公母輪替提高受精率；設產卵箱（微濕沙／沙+黏土，供挖掘埋卵 30–100mm 深）；孵化器預熱至 27–28°C 待命。透過腹部可見白色蛋殼判斷抱卵、標記預估產期。',watch:'產卵基質過濕（濕沙可快速殺死卵）或過乾（母體不願產）。'},
   {ym:'2027 · 5月',phase:3,title:'產卵高峰＋孵化啟動＋梅雨',ops:'產後盡快收卵、勿翻轉，嵌入濕水苔（乾苔:水約 1:10）密封容器置 27–28°C，不開孔、每 1–2 週 burping 換氣。梅雨季房間除濕維持 ≤55% 防結露。每窩記錄產期／蛋數／母體（孵化窗約 +80–100 天）。',watch:'延遲收卵；孵化容器外壁結露黴變未處理。'},
   {ym:'2027 · 6月',phase:3,title:'產卵續行＋孵化中',gate:'母體保全',ops:'母體可能續產第 2 窩（間隔 27–69 天）；持續補鈣防低血鈣／難產。6 月雨量高（約 271mm）維持除濕。監測母體體重與鈣況（口腔鈣囊）。',watch:'抱卵 >30 天未產＝疑似卡蛋就醫；勿讓母體無限產窩耗盡鈣質——首季「見好就收」保母體優先。'},
@@ -2122,12 +2167,12 @@ const SCHEDULE=[
   {ym:'2027 · 8月',phase:4,title:'孵化高峰＋颱風高峰',ops:'孵化與育幼並行；8 月最濕（約 244mm／濕度 82.7%）＋颱風最盛，除濕與備電同時拉滿。幼體單獨飼養、少量多餐、勿過餌。監測開食率／存活率／體重曲線。',watch:'高濕致幼體呼吸道／蛻皮問題；一盒多隻造成緊迫。'},
   {ym:'2027 · 9月',phase:4,title:'晚批孵化＋母體恢復期',ops:'末批卵孵化；母體停止配對後進入恢復——大量補餵、補鈣、恢復體重（可謹慎少量提供高營養餌）。9 月仍有颱風維持防護。母體健康總檢。',watch:'忽略母體恢復，影響 2028 續繁殖。'},
   {ym:'2027 · 10月',phase:4,title:'幼體成長＋品牌與現金流啟動',ops:'幼體每 2 天餵、每 2 次補鈣（前 5–6 個月），之後降為每週補鈣一次；天氣轉乾利於育幼。整理本季孵化率／存活率數據，形成 SOP v1，規劃國內出售批次。',watch:'SOP 未即時記錄，錯失改良依據。'},
-  {ym:'2027 · 11月',phase:4,title:'幼體育成＋第二年冷卻名單前置',gate:'第二年名單',ops:'對 2028 打算繁殖的母體（含今年 33–35g 已長大者、已產後恢復者）做體重 GO/NO-GO，準備 12 月起第二輪冷卻。',watch:'期待用溫度「調性別」——本物種為基因決定性別（GSD），比例天生約 1:1，不可行。'},
-  {ym:'2027 · 12月',phase:4,title:'首批 F1 出貨＋年度復盤＋啟動第二輪冷卻',ops:'達標 F1 進入國內市場（現金流＋品牌）；復盤孵化率／存活率／母體恢復；符合條件之第二年母體開始冷卻（重演 12 月流程），為 2028 春配對鋪路。',watch:'只顧出貨、未把第二輪冷卻名單準備好，導致 2028 斷檔。'}
+  {ym:'2027 · 11月',phase:4,title:'幼體育成＋第二年降溫名單前置',gate:'第二年名單',ops:'對 2028 打算繁殖的母體（含今年 33–35g 已長大者、已產後恢復者）做體重 GO/NO-GO，準備 12/15 起第二輪不完全降溫。',watch:'期待用溫度「調性別」——本物種為基因決定性別（GSD），比例天生約 1:1，不可行。'},
+  {ym:'2027 · 12月',phase:4,title:'首批 F1 出貨＋年度復盤＋啟動第二輪降溫',ops:'達標 F1 進入國內市場（現金流＋品牌）；復盤孵化率／存活率／母體恢復；符合條件之第二年母體 12/15 起開始降溫（重演前置坡→深冷流程），為 2028 春配對鋪路。',watch:'只顧出貨、未把第二輪降溫名單準備好，導致 2028 斷檔。'}
 ];
 function renderSchedule(){
   const el=document.getElementById('breedSchedule'); if(!el) return;
-  const phases={1:{name:'增重與備戰',color:'var(--green)'},2:{name:'冷卻',color:'var(--blue)'},3:{name:'配對與產卵',color:'var(--purple)'},4:{name:'孵化育幼與出貨',color:'var(--yellow)'}};
+  const phases={1:{name:'增重與備戰',color:'var(--green)'},2:{name:'降溫（不完全降溫法）',color:'var(--blue)'},3:{name:'配對與產卵',color:'var(--purple)'},4:{name:'孵化育幼與出貨',color:'var(--yellow)'}};
   let html='<div style="position:relative"><div style="position:absolute;left:5px;top:10px;bottom:10px;width:2px;background:var(--border)"></div>';
   let cur=null;
   SCHEDULE.forEach(m=>{
@@ -2160,7 +2205,7 @@ function _chkRows(items){
 function renderChecklists(){
   const mo=document.getElementById('chkMother');
   if(!mo||mo.children.length) return; // 只建一次，保留已勾選狀態
-  mo.innerHTML=_chkRows(['年齡 ≥18 個月','體重 ≥50g（絕對下限 45g；低於 45g 一律不配）','SVL 接近 12cm 以上、體型接近成體','knob 尾飽滿圓潤（非細瘦扁塌）','連續 2–3 個月體重穩定或上升','無蛻皮不全、無健康異常','已完成 2–2.5 個月冷卻並回溫','配對前 4–6 週已加強餵食＋補鈣','對公體表現接受行為（不逃避、不攻擊、不豎尾拒絕）']);
+  mo.innerHTML=_chkRows(['年齡 ≥18 個月','體重 ≥50g（絕對下限 45g；低於 45g 一律不配；≥60g 最佳）','SVL 接近 12cm 以上、體型接近成體','knob 尾飽滿圓潤（非細瘦扁塌）','連續 2–3 個月體重穩定或上升','無蛻皮不全、無健康異常','已完成不完全降溫（前置坡＋深冷約 8 週、全程不斷食）並回溫至 13–14h 光照','回溫漸出期（3/1→3/15）餵食已回升至週一三五、每次補鈣，體況回穩','對公體表現接受行為（不逃避、不攻擊、不豎尾拒絕）']);
   document.getElementById('chkMale').innerHTML=_chkRows(['年齡 ≥12 個月','體重 ≥35–40g','尾基部半陰莖膨大明顯','健康活躍、進食正常']);
   document.getElementById('chkMonitor').innerHTML=_chkRows(['每週為繁殖母體秤重、追蹤體況','每季每母體上限 3 窩','產後體重跌破 45g → 當季停止、分開公母','產後 6–8 週未回復體重 → 退出下一季','出現卵阻塞徵兆（腹脹、不停挖掘卻不產、精神萎靡、拒食）→ 立即就醫並全群檢討門檻']);
 }
