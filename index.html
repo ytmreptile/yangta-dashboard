@@ -303,13 +303,8 @@ button:active{opacity:.75}
       </div>
       <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
         <div class="form-group">
-          <label>進食狀況</label>
-          <select id="logAppetite">
-            <option value="excellent">優（主動爆食）</option>
-            <option value="good" selected>良（正常進食）</option>
-            <option value="poor">差（少量進食）</option>
-            <option value="refused">拒食</option>
-          </select>
+          <label>本期未吃餐數（0–12）</label>
+          <input type="number" id="logUnfed" step="1" min="0" max="12" placeholder="0＝全吃光">
         </div>
         <div class="form-group">
           <label>蛻皮日期（無則免填）</label>
@@ -856,6 +851,12 @@ function _compressImage(file,maxEdge,quality){
 const statusLabel={growing:'增重中',ready:'可繁殖',cooling:'冬化中',pairing:'配對中',gravid:'懷卵中',sale:'待售'};
 const statusBadge={growing:'badge-blue',ready:'badge-green',cooling:'badge-purple',pairing:'badge-red',gravid:'badge-yellow',sale:'badge-purple'};
 const appetiteLabel={excellent:'優（爆食）',good:'良（正常）',poor:'差（少量）',refused:'拒食'};
+// 未吃率：本期未吃餐數 ÷ 12（0–12）。回傳 0~1；null＝該筆未記錄未吃數（相容舊「食慾」資料，不偽造）
+function unfedRateOf(l){ const u=l&&l.unfed; return (u!=null&&u!==''&&!isNaN(u))?Math.max(0,Math.min(12,+u))/12:null; }
+// 未吃率顏色門檻：0%綠 / ≤25%正常 / ≤50%黃 / >50%紅（對齊手寫表「整餐沒吃連續≥2次追蹤」）
+function unfedColor(r){ if(r==null) return 'var(--muted)'; if(r<=0) return 'var(--green)'; if(r<=0.25) return 'var(--accent2)'; if(r<=0.5) return 'var(--yellow)'; return 'var(--red)'; }
+// 進食欄位顯示：有未吃數→「未吃 X/12（Y%）」；無→退回舊食慾標籤
+function feedLabel(l){ const r=unfedRateOf(l); if(r!=null) return `未吃 ${+l.unfed}/12（${Math.round(r*100)}%）`; return appetiteLabel[l.appetite]||l.appetite||'—'; }
 const speciesLabel={amyae:'棘皮瘤尾守宮',turtle:'星點澤龜'};
 const speciesEmoji={amyae:'',turtle:''};
 
@@ -1086,31 +1087,38 @@ function showIndividual(id){
   const etaInfo=ind.species==='amyae'&&ind.sex==='F'?etaToTarget(ind,50):null;
   const shedInfo=lastShed(id);
 
-  // Mini SVG chart
+  // 三指標交叉圖：體重線（左軸 g）＋ 未吃率線（右軸 0–100%）＋ 蛻皮點，同一真實時間軸
   let chartHtml='';
   if(logs.length>=2){
+    const sheds=shedDatesOf(id);
+    const tOf=s=>new Date(s+'T00:00:00').getTime();
+    const W=300,H=152, L=28,R=272,TP=16,B=118, plotW=R-L;
+    const allT=logs.map(l=>tOf(l.date)).concat(sheds.map(tOf));
+    const tMin=Math.min(...allT), tMax=Math.max(...allT), tSpan=tMax-tMin;
+    // 時間軸 x；若全部同一天則退回等距
+    const xOf=d=>{ const t=tOf(d); return tSpan? L+((t-tMin)/tSpan)*plotW : L+plotW/2; };
     const ws=logs.map(l=>l.weight);
-    const minW=Math.min(...ws)-5, maxW=Math.max(...ws)+5;
-    const pts=logs.map((l,i)=>{
-      const x=20+i*(260/(logs.length-1));
-      const y=90-((l.weight-minW)/(maxW-minW))*70;
-      return`${x},${y}`;
-    });
+    const minW=Math.min(...ws)-3, maxW=Math.max(...ws)+3;
+    const yW=w=>B-((w-minW)/(maxW-minW))*(B-TP);
+    const yU=r=>B-r*(B-TP); // 未吃率 0→底、100%→頂（越高越警示）
+    const wPts=logs.map(l=>`${xOf(l.date).toFixed(1)},${yW(l.weight).toFixed(1)}`).join(' ');
+    const uLogs=logs.filter(l=>unfedRateOf(l)!=null);
+    const uPts=uLogs.map(l=>`${xOf(l.date).toFixed(1)},${yU(unfedRateOf(l)).toFixed(1)}`).join(' ');
+    const fewW=logs.length<=8;
     chartHtml=`<div class="chart-wrap">
-      <div style="font-size:11px;color:var(--muted);margin-bottom:6px">體重趨勢</div>
-      <svg class="chart-svg" viewBox="0 0 280 110" style="height:90px">
-        <polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
-        ${logs.map((l,i)=>{
-          const x=20+i*(260/(logs.length-1));
-          const y=90-((l.weight-minW)/(maxW-minW))*70;
-          return`<circle cx="${x}" cy="${y}" r="4" fill="var(--accent2)"/>
-          <text x="${x}" y="${y-8}" font-size="9" fill="var(--muted)" text-anchor="middle">${l.weight}g</text>`;
-        }).join('')}
-        ${ind.sex==='F'&&ind.species==='amyae'?`
-          <line x1="0" y1="${90-((50-minW)/(maxW-minW))*70}" x2="280" y2="${90-((50-minW)/(maxW-minW))*70}" stroke="rgba(34,197,94,.4)" stroke-width="1" stroke-dasharray="4,3"/>
-          <text x="2" y="${90-((50-minW)/(maxW-minW))*70-3}" font-size="8" fill="var(--green)">50g 門檻</text>
-          <line x1="0" y1="${90-((45-minW)/(maxW-minW))*70}" x2="280" y2="${90-((45-minW)/(maxW-minW))*70}" stroke="rgba(245,158,11,.35)" stroke-width="1" stroke-dasharray="2,3"/>
-          <text x="2" y="${90-((45-minW)/(maxW-minW))*70-3}" font-size="8" fill="var(--yellow)">45g 下限</text>`:''}
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:10px;color:var(--muted);margin-bottom:6px">
+        <span><span style="display:inline-block;width:14px;height:2px;background:var(--accent);vertical-align:middle"></span> 體重 g（左軸）</span>
+        <span><span style="display:inline-block;width:14px;height:2px;background:var(--red);vertical-align:middle"></span> 未吃率 %（右軸）</span>
+        <span><span style="display:inline-block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:7px solid var(--purple);vertical-align:middle"></span> 蛻皮</span>
+      </div>
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" style="height:150px">
+        ${[0,.5,1].map(t=>{const y=yU(t);return`<text x="${R+3}" y="${y+3}" font-size="8" fill="var(--red)" text-anchor="start">${t*100|0}%</text>`;}).join('')}
+        ${ind.sex==='F'&&ind.species==='amyae'&&50>=minW&&50<=maxW?`<line x1="${L}" y1="${yW(50).toFixed(1)}" x2="${R}" y2="${yW(50).toFixed(1)}" stroke="rgba(34,197,94,.45)" stroke-width="1" stroke-dasharray="4,3"/><text x="${L}" y="${(yW(50)-3).toFixed(1)}" font-size="8" fill="var(--green)">50g 門檻</text>`:''}
+        ${sheds.map(d=>{const x=xOf(d).toFixed(1);return`<line x1="${x}" y1="${TP}" x2="${x}" y2="${B}" stroke="var(--purple)" stroke-width="1" stroke-dasharray="2,3" opacity=".6"/><path d="M${x},${B+1} l-4,7 l8,0 z" fill="var(--purple)"/>`;}).join('')}
+        ${uPts?`<polyline points="${uPts}" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="5,3" stroke-linejoin="round"/>`:''}
+        ${uLogs.map(l=>{const r=unfedRateOf(l);const x=xOf(l.date).toFixed(1),y=yU(r).toFixed(1);return`<circle cx="${x}" cy="${y}" r="3.5" fill="${unfedColor(r)}"/><text x="${x}" y="${(yU(r)-6).toFixed(1)}" font-size="8" fill="var(--red)" text-anchor="middle">${Math.round(r*100)}%</text>`;}).join('')}
+        <polyline points="${wPts}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+        ${logs.map((l,i)=>{const x=xOf(l.date).toFixed(1),y=yW(l.weight).toFixed(1);return`<circle cx="${x}" cy="${y}" r="4" fill="var(--accent2)"/>${fewW||i===logs.length-1?`<text x="${x}" y="${(yW(l.weight)+14).toFixed(1)}" font-size="9" fill="var(--muted)" text-anchor="middle">${l.weight}g</text>`:''}`;}).join('')}
       </svg>
     </div>`;
   }
@@ -1162,7 +1170,7 @@ function showIndividual(id){
             <span class="log-date">${formatDate(l.date)}</span>
             <span class="log-weight-val">${l.weight}g</span>
             <span class="log-delta">${deltaHtml}</span>
-            <span style="flex:1;color:var(--muted);font-size:12px">${l.food.join('/')}&nbsp;｜&nbsp;${appetiteLabel[l.appetite]||l.appetite}${(l.shedDate||l.shed)?'&nbsp;｜&nbsp;<span style="color:var(--accent2)">蛻皮 '+formatDate(l.shedDate||l.date)+'</span>':''}${l.notes?'&nbsp;｜&nbsp;'+l.notes:''}</span>
+            <span style="flex:1;color:var(--muted);font-size:12px">${l.food.join('/')}&nbsp;｜&nbsp;<span style="color:${unfedColor(unfedRateOf(l))}">${feedLabel(l)}</span>${(l.shedDate||l.shed)?'&nbsp;｜&nbsp;<span style="color:var(--accent2)">蛻皮 '+formatDate(l.shedDate||l.date)+'</span>':''}${l.notes?'&nbsp;｜&nbsp;'+l.notes:''}</span>
           </div>`;
         }).join('')}
     </div>
@@ -1196,34 +1204,42 @@ function exportIndividualPDF(id){
   const logs=DATA.weightLogs.filter(l=>l.individualId===id).sort((a,b)=>a.date.localeCompare(b.date));
   const today=new Date().toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric'});
 
-  // Weight chart SVG (wider for print)
+  // 三指標交叉圖（列印版，寬）：體重線(左軸g) ＋ 未吃率線(右軸0–100%) ＋ 蛻皮點，真實時間軸
   let chartSvg='';
   if(logs.length>=2){
+    const sheds=shedDatesOf(id);
+    const tOf=s=>new Date(s+'T00:00:00').getTime();
+    const W=480,H=150, L=34,R=440,TP=18,B=116, plotW=R-L;
+    const allT=logs.map(l=>tOf(l.date)).concat(sheds.map(tOf));
+    const tMin=Math.min(...allT), tMax=Math.max(...allT), tSpan=tMax-tMin;
+    const xOf=d=>{ const t=tOf(d); return tSpan? L+((t-tMin)/tSpan)*plotW : L+plotW/2; };
     const ws=logs.map(l=>l.weight);
     const mnW=Math.min(...ws)-5, mxW=Math.max(...ws)+5;
-    const W=480,H=130;
-    const px=(i)=>Math.round(24+i*((W-40)/(logs.length-1)));
-    const py=(wv)=>Math.round(H-20-((wv-mnW)/(mxW-mnW))*(H-36));
-    const pts=logs.map((l,i)=>`${px(i)},${py(l.weight)}`).join(' ');
+    const yW=wv=>B-((wv-mnW)/(mxW-mnW))*(B-TP);
+    const yU=r=>B-r*(B-TP);
+    const uCol=r=>r<=0?'#16a34a':r<=0.25?'#c9953a':r<=0.5?'#d4a017':'#dc2626';
     const gridLines=[0,.25,.5,.75,1].map(t=>{
-      const y=py(mnW+t*(mxW-mnW));
-      const wv=(mnW+t*(mxW-mnW)).toFixed(1);
-      return`<line x1="24" y1="${y}" x2="${W-8}" y2="${y}" stroke="#e8e3db" stroke-width="1"/>
-        <text x="20" y="${y+4}" font-size="9" fill="#aaa" text-anchor="end">${wv}</text>`;
+      const y=yW(mnW+t*(mxW-mnW));
+      return`<line x1="${L}" y1="${y.toFixed(1)}" x2="${R}" y2="${y.toFixed(1)}" stroke="#e8e3db" stroke-width="1"/>
+        <text x="${L-4}" y="${(y+4).toFixed(1)}" font-size="9" fill="#aaa" text-anchor="end">${(mnW+t*(mxW-mnW)).toFixed(0)}</text>`;
     }).join('');
-    const dots=logs.map((l,i)=>{
-      const x=px(i), y=py(l.weight);
-      const showL=logs.length<=10||i%Math.ceil(logs.length/10)===0||i===logs.length-1;
-      return`<circle cx="${x}" cy="${y}" r="4.5" fill="#c9953a" stroke="#fff" stroke-width="1.5"/>
-        ${showL?`<text x="${x}" y="${y-9}" font-size="9" fill="#555" text-anchor="middle" font-weight="600">${l.weight}g</text>`:''}`;
-    }).join('');
-    const threshLine=(ind.sex==='F'&&50>=mnW&&50<=mxW)?
-      `<line x1="24" y1="${py(50)}" x2="${W-8}" y2="${py(50)}" stroke="#d4a017" stroke-width="1.5" stroke-dasharray="6,4"/>
-       <text x="${W-10}" y="${py(50)-4}" font-size="9" fill="#d4a017" text-anchor="end">50g 門檻</text>`:'';
+    const pctAxis=[0,.5,1].map(t=>`<text x="${R+5}" y="${(yU(t)+3).toFixed(1)}" font-size="9" fill="#dc2626" text-anchor="start">${t*100|0}%</text>`).join('');
+    const threshLine=(ind.sex==='F'&&ind.species==='amyae'&&50>=mnW&&50<=mxW)?
+      `<line x1="${L}" y1="${yW(50).toFixed(1)}" x2="${R}" y2="${yW(50).toFixed(1)}" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,4"/>
+       <text x="${L+2}" y="${(yW(50)-4).toFixed(1)}" font-size="9" fill="#16a34a">50g 門檻</text>`:'';
+    const shedMarks=sheds.map(d=>{const x=xOf(d).toFixed(1);return`<line x1="${x}" y1="${TP}" x2="${x}" y2="${B}" stroke="#7c3aed" stroke-width="1" stroke-dasharray="2,3" opacity=".55"/><path d="M${x},${B+1} l-4,7 l8,0 z" fill="#7c3aed"/>`;}).join('');
+    const uLogs=logs.filter(l=>unfedRateOf(l)!=null);
+    const uLine=uLogs.length>=2?`<polyline points="${uLogs.map(l=>`${xOf(l.date).toFixed(1)},${yU(unfedRateOf(l)).toFixed(1)}`).join(' ')}" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="6,3" stroke-linejoin="round"/>`:'';
+    const uDots=uLogs.map(l=>{const r=unfedRateOf(l);const x=xOf(l.date).toFixed(1),y=yU(r).toFixed(1);return`<circle cx="${x}" cy="${y}" r="4" fill="${uCol(r)}" stroke="#fff" stroke-width="1.5"/><text x="${x}" y="${(yU(r)-7).toFixed(1)}" font-size="9" fill="#dc2626" text-anchor="middle" font-weight="600">${Math.round(r*100)}%</text>`;}).join('');
+    const pts=logs.map(l=>`${xOf(l.date).toFixed(1)},${yW(l.weight).toFixed(1)}`).join(' ');
+    const fewW=logs.length<=10;
+    const dots=logs.map((l,i)=>{const x=xOf(l.date).toFixed(1),y=yW(l.weight).toFixed(1);const showL=fewW||i===logs.length-1;return`<circle cx="${x}" cy="${y}" r="4.5" fill="#c9953a" stroke="#fff" stroke-width="1.5"/>${showL?`<text x="${x}" y="${(yW(l.weight)+15).toFixed(1)}" font-size="9" fill="#555" text-anchor="middle" font-weight="600">${l.weight}g</text>`:''}`;}).join('');
+    const legend=`<g font-size="9"><circle cx="${L}" cy="10" r="3" fill="#c9953a"/><text x="${L+6}" y="13" fill="#555">體重 g（左軸）</text><circle cx="${L+96}" cy="10" r="3" fill="#dc2626"/><text x="${L+102}" y="13" fill="#555">未吃率 %（右軸）</text><path d="M${L+206},13 l-4,-6 l8,0 z" fill="#7c3aed"/><text x="${L+214}" y="13" fill="#555">蛻皮</text></g>`;
     chartSvg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;background:#faf8f4;border-radius:8px;border:1px solid #ece8e1;overflow:visible">
-      ${gridLines}${threshLine}
+      ${gridLines}${pctAxis}${threshLine}${shedMarks}
+      ${uLine}
       <polyline points="${pts}" fill="none" stroke="#c9953a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-      ${dots}
+      ${uDots}${dots}${legend}
     </svg>`;
   }
 
@@ -1278,7 +1294,7 @@ function exportIndividualPDF(id){
           <td>${formatDate(l.date)}</td>
           <td style="font-weight:700;color:#1a1a1a">${l.weight}g</td>
           <td style="color:${dCol};font-weight:700">${dStr}</td>
-          <td>${appetiteLabel[l.appetite]||l.appetite||'—'}</td>
+          <td>${feedLabel(l)}</td>
           <td>${(l.food||[]).join('、')||'—'}</td>
           <td>${(l.supplements||[]).join('、')||'—'}</td>
           <td style="color:#888;font-size:11px">${l.notes||'—'}</td>
@@ -1365,7 +1381,7 @@ function exportIndividualPDF(id){
     })()}
     <div class="pp-sec">培育日誌 · Care Log（共 ${logs.length} 筆）</div>
     <table class="pp-tbl">
-      <thead><tr><th>日期</th><th>體重</th><th>增減</th><th>食慾</th><th>主食</th><th>補充劑</th><th>備註</th></tr></thead>
+      <thead><tr><th>日期</th><th>體重</th><th>增減</th><th>未吃/食慾</th><th>主食</th><th>補充劑</th><th>備註</th></tr></thead>
       <tbody>${logRows}</tbody>
     </table>
     ${logs.length>=2?`<div class="pp-chart"><div class="pp-sec" style="margin-top:22px">體重趨勢 · Weight Trend</div>${chartSvg}</div>`:''}
@@ -1824,7 +1840,7 @@ function saveLog(){
   if(!date){toast('請輸入日期');return;}
   const fields={
     individualId:id,date,weight,
-    appetite:document.getElementById('logAppetite').value,
+    unfed:(()=>{const v=document.getElementById('logUnfed').value;return v===''?null:Math.max(0,Math.min(12,parseInt(v,10)||0));})(), // 本期未吃餐數 0–12；空＝未記錄
     shedDate:document.getElementById('logShedDate').value||'', // 有蛻皮才填日期，無則空
     food:getSelectedChips('foodChips'),
     supplements:getSelectedChips('suppChips'),
@@ -1872,7 +1888,7 @@ function editWeightLog(logId){
   onLogIndividualChange();
   document.getElementById('logDate').value=log.date;
   document.getElementById('logWeight').value=log.weight;
-  document.getElementById('logAppetite').value=log.appetite||'good';
+  document.getElementById('logUnfed').value=(log.unfed!=null?log.unfed:'');
   document.getElementById('logShedDate').value=log.shedDate||'';
   setSelectedChips('foodChips',log.food);
   setSelectedChips('suppChips',log.supplements);
@@ -1901,7 +1917,7 @@ function cancelEditLog(){
   document.getElementById('logNotes').value='';
   setSelectedChips('foodChips',['杜比亞']);
   setSelectedChips('suppChips',['Repashy基礎鈣維他']);
-  document.getElementById('logAppetite').value='good';
+  document.getElementById('logUnfed').value='';
   document.getElementById('logShedDate').value='';
   document.getElementById('logDate').value=new Date().toISOString().split('T')[0];
   document.getElementById('logFormHdr').textContent='新增體重記錄';
@@ -1942,7 +1958,7 @@ function renderLogs(){
   document.getElementById('logContent').innerHTML=`
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden">
       <table class="data-table">
-        <thead><tr><th>日期</th><th>個體</th><th>體重</th><th>變化</th><th>食慾</th><th>蛻皮</th><th>主食</th><th>備註</th><th>操作</th></tr></thead>
+        <thead><tr><th>日期</th><th>個體</th><th>體重</th><th>變化</th><th>未吃/食慾</th><th>蛻皮</th><th>主食</th><th>備註</th><th>操作</th></tr></thead>
         <tbody>${logs.map(l=>{
           // find prev log for same individual — 用 (日期, id) 複合鍵排序，
           // 讓同一天的多筆記錄（如建檔初始體重 + 當天培育日誌）也能正確找到前一筆並算出變化
@@ -1952,7 +1968,6 @@ function renderLogs(){
           const prev=prevLogs[0];
           const delta=prev?+(l.weight-prev.weight).toFixed(1):null;
           const deltaHtml=delta===null?'<span style="color:var(--muted)">—</span>':delta>=0?`<span style="color:var(--green)">+${delta}g</span>`:`<span style="color:var(--red)">${delta}g</span>`;
-          const apColor={excellent:'var(--green)',good:'var(--accent2)',poor:'var(--yellow)',refused:'var(--red)'};
           const shedD=l.shedDate||(l.shed?l.date:'');
           const shedHtml=shedD?`<span style="color:var(--accent2);font-size:12px;font-weight:600;white-space:nowrap">${formatDate(shedD)}</span>`:'<span style="color:var(--muted)">—</span>';
           return`<tr>
@@ -1960,7 +1975,7 @@ function renderLogs(){
             <td><strong style="color:var(--accent2)">${l.individualId}</strong></td>
             <td><strong>${l.weight}g</strong></td>
             <td>${deltaHtml}</td>
-            <td style="color:${apColor[l.appetite]||'var(--text)'}">${appetiteLabel[l.appetite]||l.appetite}</td>
+            <td style="color:${unfedColor(unfedRateOf(l))}">${feedLabel(l)}</td>
             <td>${shedHtml}</td>
             <td style="color:var(--muted);font-size:12px">${l.food.join('、')||'—'}</td>
             <td style="color:var(--muted);font-size:12px">${l.notes||'—'}</td>
