@@ -937,7 +937,7 @@ function healthBadge(ind){
   if(!a) return{sev:null,cls:'badge-muted',txt:'— 資料不足',title:'日誌少於 2 筆，無法做三指標交叉健康判斷。'};
   const map={
     red:{cls:'badge-red',txt:'🔴 健康警示'},
-    yellow:{cls:'badge-yellow',txt:(a.level.indexOf('蛻皮')>=0?'⚠️ 觀察(蛻皮)':'⚠️ 需觀察')},
+    yellow:{cls:'badge-yellow',txt:(a.shedEased?'⚠️ 觀察(蛻皮)':'⚠️ 需觀察')},
     green:{cls:'badge-green',txt:'✅ 健康'}
   };
   const m=map[a.sev]||map.green;
@@ -1242,33 +1242,76 @@ function switchTabDirect(tab,preselect){
 //  三指標交叉分析（體重 × 未吃率 × 蛻皮）— 計算與渲染共用（PDF 履歷 + 螢幕詳情）
 // ═══════════════════════════════════════════
 // 純計算：回傳資料物件或 null（logs<2）。全依現有資料，資料不足據實說明、不臆造
+// 三指標交叉健康判斷 v2（2026-12-12 重訂標準）。
+// 核心修正：體重由「只看最後兩筆的漲跌方向」改為結構性判斷——
+//   (A) 峰值回落 drawdown（長期消瘦）＋ (B) 絕對體重過輕（低於繁殖下限 floor）。
+// 原則：體重是結構指標、食慾(未吃率)是輔助指標。
+//   食慾差只有在體重也出問題時才升到🔴（就醫級）；體重健康時食慾差最多到⚠️（觀察）。
+//   蛻皮緩衝只作用在「食慾」維度（蛻皮前後暫時拒食屬正常），不緩和長期消瘦/過輕。
+// 可調門檻（生物學參數）：DD_RED=15% / DD_YEL=8% 峰值回落；floor 取自 BREED 常數。
 function triAssess(ind,logs){
   if(!ind||!logs||logs.length<2) return null;
-  const wLatest=logs[logs.length-1].weight, wPrev=logs[logs.length-2].weight;
-  const wDelta=+(wLatest-wPrev).toFixed(1), wNet=+(wLatest-logs[0].weight).toFixed(1);
+  const DD_RED=0.15, DD_YEL=0.08, DD_UNDER=0.10; // 回落門檻：紅 / 黃 / 過輕合併消瘦升紅
+  const cfg=breedCfg(ind.sex);
+  const ws=logs.map(l=>l.weight);
+  const wLatest=ws[ws.length-1], wPrev=ws[ws.length-2];
+  const wDelta=+(wLatest-wPrev).toFixed(1), wNet=+(wLatest-ws[0]).toFixed(1);
   const wTrend=wDelta>0.5?'上升':wDelta<-0.5?'下降':'持平';
+  const wPeak=Math.max(...ws);
+  const drawdown=wPeak>0?(wPeak-wLatest)/wPeak:0;        // 自期間峰值回落比例（消瘦指標）
+  const ddPct=Math.round(drawdown*100);
+  const recent3=ws.slice(-3);
+  const rising=recent3.length>=2 && recent3[recent3.length-1]>recent3[0];
+  const underFloor=wLatest<cfg.floor;                    // 絕對過輕（低於繁殖下限）
+  // 未吃率
   const uAll=logs.filter(l=>unfedRateOf(l)!=null);
   const uLast=uAll.length?uAll[uAll.length-1]:null;
   const uRate=uLast?unfedRateOf(uLast):null;
   const uUnfed=uLast?+uLast.unfed:null;
   const uPrev=uAll.length>=2?unfedRateOf(uAll[uAll.length-2]):null;
   const uTrendTxt=(uRate!=null&&uPrev!=null)?(uRate>uPrev+0.01?'升高':uRate<uPrev-0.01?'下降':'持平'):null;
+  // 蛻皮
   const sheds=shedDatesOf(ind.id);
   const lastShedD=sheds.length?sheds[sheds.length-1]:null;
   const _t0=new Date(); _t0.setHours(0,0,0,0);
   const shedDays=lastShedD?Math.round((_t0-new Date(lastShedD+'T00:00:00'))/86400000):null;
   const recentShed=shedDays!=null&&shedDays>=0&&shedDays<=14;
   const thr=ind.species==='amyae'?(ind.sex==='F'?50:ind.sex==='M'?35:null):null;
-  const wBad=wTrend==='下降', uBad=uRate!=null&&uRate>0.5, uWarn=uRate!=null&&uRate>0.25&&uRate<=0.5;
-  let sev,level,verdict;
-  if(uRate==null){
-    if(wBad){ sev='yellow'; level='⚠️ 觀察'; verdict='體重下降，但尚無「未吃餐數」記錄、無法交叉判斷食慾。建議開始記錄每期未吃餐數，並檢查餌料尺寸（是否達頭寬）與 gut-load。'; }
-    else { sev='green'; level='✅ 穩定'; verdict='體重'+wTrend+'；尚無未吃餐數記錄。建議開始記錄未吃餐數以啟用三指標交叉判斷。'; }
-  } else if(wBad&&uBad&&!recentShed){ sev='red'; level='🔴 警示'; verdict='三指標同時惡化：體重下降 ＋ 未吃率偏高（'+Math.round(uRate*100)+'%）且近期無蛻皮可解釋。建議檢查餌料尺寸與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、恢復正常餵食）。';
-  } else if((wBad||uBad)&&recentShed){ sev='yellow'; level='⚠️ 觀察（蛻皮期）'; verdict='近 '+shedDays+' 天內有蛻皮，期間食慾／體重短期波動屬正常。體重'+wTrend+(uRate!=null?('、未吃率 '+Math.round(uRate*100)+'%'):'')+'，持續追蹤，蛻皮後應回穩。';
-  } else if(wBad||uBad||uWarn){ sev='yellow'; level='⚠️ 觀察'; verdict='單一指標偏弱：'+[wBad?'體重下降':'',uBad?('未吃率偏高 '+Math.round(uRate*100)+'%'):uWarn?('未吃率 '+Math.round(uRate*100)+'% 需留意'):''].filter(Boolean).join('、')+'。建議持續記錄、留意是否連續 ≥2 次未吃，並檢視餌料尺寸與 gut-load。';
-  } else { sev='green'; level='✅ 狀態良好'; verdict='三指標健康：體重'+wTrend+'、未吃率低（'+Math.round(uRate*100)+'%）'+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。'; }
-  return {wLatest,wDelta,wNet,wTrend,thr,uRate,uUnfed,uTrendTxt,lastShedD,shedDays,recentShed,sev,level,verdict};
+  // ── 體重維度（結構性，不受蛻皮緩衝）──
+  let wSev=0; const wReasons=[];
+  if(drawdown>=DD_RED){ wSev=2; wReasons.push('體重自峰值 '+wPeak+'g 消瘦 '+ddPct+'%（現 '+wLatest+'g）'); }
+  else if(drawdown>=DD_YEL){ wSev=1; wReasons.push('體重自峰值 '+wPeak+'g 回落 '+ddPct+'%'); }
+  if(underFloor && !rising && wSev<1){ wSev=1; wReasons.push('體重 '+wLatest+'g 低於下限 '+cfg.floor+'g 且未見回升'); }
+  if(underFloor && drawdown>=DD_UNDER && wSev<2){ wSev=2; wReasons.push('過輕（'+wLatest+'g<'+cfg.floor+'g）且持續消瘦'); }
+  // ── 食慾維度（輔助，受蛻皮緩衝）──
+  let uSev=0; const uReasons=[];
+  if(uRate!=null){
+    if(uRate>0.5){ uSev=2; uReasons.push('未吃率偏高 '+Math.round(uRate*100)+'%'); }
+    else if(uRate>0.25){ uSev=1; uReasons.push('未吃率 '+Math.round(uRate*100)+'% 需留意'); }
+  }
+  let shedEased=false;
+  if(recentShed && uSev>0){ uSev--; shedEased=true; }
+  // ── 交叉綜合：食慾單獨不足以判紅；體重結構健康(wSev=0)時整體封頂為⚠️ ──
+  let sevN=Math.max(wSev,uSev);
+  if(wSev===0) sevN=Math.min(sevN,1);
+  const sev=['green','yellow','red'][sevN];
+  // ── 文案 ──
+  let level,verdict;
+  if(sev==='red'){
+    level='🔴 健康警示';
+    verdict='體重結構出問題：'+wReasons.concat(uReasons).join('、')+'。建議檢查餌料尺寸（是否達頭寬）與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、維持正常餵食頻率），並評估就醫。';
+  } else if(sev==='yellow'){
+    level=shedEased?'⚠️ 觀察（蛻皮期）':'⚠️ 需觀察';
+    if(wSev===0 && uSev>=1){
+      verdict='體重結構健康（'+wTrend+'、未自峰值明顯回落，現 '+wLatest+'g'+(thr?('／門檻 '+thr+'g'+(wLatest>=thr?' 已達':''))+'）':'）')+'，但'+uReasons.join('、')+'，屬單期食慾偏弱。'+(recentShed?('近 '+shedDays+' 天剛蛻皮，蛻皮前後暫時拒食屬正常，'):'')+'持續記錄，留意是否連續 ≥2 期未吃。';
+    } else {
+      verdict='需留意：'+wReasons.concat(uReasons).join('、')+(recentShed?('；近 '+shedDays+' 天內有蛻皮，部分波動可被蛻皮解釋'):'')+'。持續追蹤體重與未吃率，並檢視餌料尺寸與 gut-load。';
+    }
+  } else {
+    level='✅ 狀態良好';
+    verdict='三指標健康：體重'+wTrend+'（未自峰值明顯回落，現 '+wLatest+'g）'+(uRate!=null?('、未吃率低（'+Math.round(uRate*100)+'%）'):'、尚無未吃記錄（建議開始記錄未吃餐數）')+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。';
+  }
+  return {wLatest,wDelta,wNet,wTrend,wPeak,drawdown,ddPct,underFloor,floor:cfg.floor,thr,uRate,uUnfed,uTrendTxt,lastShedD,shedDays,recentShed,shedEased,sev,level,verdict};
 }
 // 渲染分析卡。mode: 'pdf'（列印 hex 淺底）/ 'screen'（深色主題 CSS var）
 function triAnalysisBlock(a,mode){
@@ -1280,7 +1323,7 @@ function triAnalysisBlock(a,mode){
   return `<div style="margin-top:14px;padding:12px 14px;border-radius:8px;${P.box}">
     <div style="font-size:10px;color:${P.lbl};font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px">三指標交叉分析 · Auto Analysis</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;font-size:11px">
-      <div><div style="color:${P.w};font-weight:700;margin-bottom:2px">體重</div><div style="color:${P.txt};line-height:1.5">${a.wLatest}g（${a.wTrend}，前次 ${a.wDelta>=0?'+':''}${a.wDelta}g；期間淨 ${a.wNet>=0?'+':''}${a.wNet}g）${a.thr?'<br>門檻 '+a.thr+'g · '+(a.wLatest>=a.thr?'已達':'未達'):''}</div></div>
+      <div><div style="color:${P.w};font-weight:700;margin-bottom:2px">體重</div><div style="color:${P.txt};line-height:1.5">${a.wLatest}g（${a.wTrend}，前次 ${a.wDelta>=0?'+':''}${a.wDelta}g；期間淨 ${a.wNet>=0?'+':''}${a.wNet}g）${a.ddPct>=5?'<br>自峰值 '+a.wPeak+'g 回落 '+a.ddPct+'%':''}${a.thr?'<br>門檻 '+a.thr+'g · '+(a.wLatest>=a.thr?'已達':'未達'):''}${a.underFloor?'<br>⚠️ 低於下限 '+a.floor+'g':''}</div></div>
       <div><div style="color:${P.u};font-weight:700;margin-bottom:2px">未吃率</div><div style="color:${P.txt};line-height:1.5">${a.uRate!=null?(Math.round(a.uRate*100)+'%（'+a.uUnfed+'/12'+(a.uTrendTxt?'，較前'+a.uTrendTxt:'')+'）'):'尚無記錄'}</div></div>
       <div><div style="color:${P.s};font-weight:700;margin-bottom:2px">蛻皮</div><div style="color:${P.txt};line-height:1.5">${a.lastShedD?(formatDate(a.lastShedD)+'<br>距今 '+a.shedDays+' 天'):'尚無記錄'}</div></div>
     </div>
