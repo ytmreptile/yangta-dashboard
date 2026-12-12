@@ -65,6 +65,7 @@ button:active{opacity:.75}
 .badge-green{background:rgba(34,197,94,.15);color:var(--green)}
 .badge-blue{background:rgba(96,165,250,.15);color:var(--blue)}
 .badge-purple{background:rgba(167,139,250,.15);color:var(--purple)}
+.badge-muted{background:rgba(148,163,184,.12);color:var(--muted)}
 /* ── TABLE VIEW ── */
 .data-table{width:100%;border-collapse:collapse;font-size:13px}
 .data-table th{background:var(--surface2);padding:10px 12px;text-align:left;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:1px;white-space:nowrap}
@@ -267,6 +268,13 @@ button:active{opacity:.75}
       <option value="pairing">配對中</option>
       <option value="gravid">懷卵中</option>
       <option value="sale">待售</option>
+    </select>
+    <select id="filterHealth" onchange="renderRegistry()">
+      <option value="">全部健康</option>
+      <option value="alert">🔴 健康警示</option>
+      <option value="watch">⚠️ 需觀察</option>
+      <option value="abnormal">🔴＋⚠️ 需關注</option>
+      <option value="green">✅ 健康</option>
     </select>
     <div class="toggle-group">
       <button class="toggle-btn" id="viewGallery" onclick="setView('gallery')">▦ 畫廊</button>
@@ -921,6 +929,20 @@ function ageBadge(sex,ageM){
   if(ageM<c.ageReq) return{cls:'badge-yellow',txt:'月齡不足 ⚠️'};
   return{cls:'badge-green',txt:'達標 ✅'};
 }
+// 健康警示（個體履歷「健康」欄）—— 復用三指標交叉判斷 triAssess 的 sev，摘成精簡徽章。
+// 回傳 {sev:red/yellow/green/null, cls, txt, title}；資料不足(日誌<2)回 sev=null。
+function healthBadge(ind){
+  const logs=DATA.weightLogs.filter(l=>l.individualId===ind.id).sort((a,b)=>a.date.localeCompare(b.date));
+  const a=triAssess(ind,logs);
+  if(!a) return{sev:null,cls:'badge-muted',txt:'— 資料不足',title:'日誌少於 2 筆，無法做三指標交叉健康判斷。'};
+  const map={
+    red:{cls:'badge-red',txt:'🔴 健康警示'},
+    yellow:{cls:'badge-yellow',txt:(a.level.indexOf('蛻皮')>=0?'⚠️ 觀察(蛻皮)':'⚠️ 需觀察')},
+    green:{cls:'badge-green',txt:'✅ 健康'}
+  };
+  const m=map[a.sev]||map.green;
+  return{sev:a.sev,cls:m.cls,txt:m.txt,title:a.level+' — '+a.verdict};
+}
 function etaMonths(currentW,targetW,monthlyGain=2.5){
   const diff=targetW-currentW;
   if(diff<=0) return null;
@@ -990,11 +1012,19 @@ function getFilteredIndividuals(){
   const species=document.getElementById('filterSpecies').value;
   const sex=document.getElementById('filterSex').value;
   const status=document.getElementById('filterStatus').value;
+  const health=(document.getElementById('filterHealth')||{}).value||'';
   return DATA.individuals.filter(ind=>{
     if(search && !ind.id.toLowerCase().includes(search)) return false;
     if(species && ind.species!==species) return false;
     if(sex && ind.sex!==sex) return false;
     if(status && ind.status!==status) return false;
+    if(health){
+      const sev=healthBadge(ind).sev;
+      if(health==='alert' && sev!=='red') return false;
+      if(health==='watch' && sev!=='yellow') return false;
+      if(health==='abnormal' && sev!=='red' && sev!=='yellow') return false;
+      if(health==='green' && sev!=='green') return false;
+    }
     return true;
   });
 }
@@ -1023,8 +1053,12 @@ function renderGallery(list){
     const floorPct=Math.round(cfg.floor/maxW*100);
     const col=readinessColor(w,ind.sex,ageM);
     const rb=readinessBadge(w,ind.sex,ageM);
+    const hb=healthBadge(ind);
+    const hbStripe=(hb.sev==='red'||hb.sev==='yellow')
+      ?`<div style="position:absolute;top:0;left:0;right:0;z-index:2;background:${hb.sev==='red'?'rgba(239,68,68,.92)':'rgba(245,158,11,.92)'};color:#fff;font-size:11px;font-weight:700;text-align:center;padding:3px 6px;backdrop-filter:blur(2px)">${hb.txt}</div>`:'';
     return`<div class="ind-card" onclick="showIndividual('${ind.id}')">
       <div class="card-img">
+        ${hbStripe}
         ${(ind.photos&&ind.photos[0])?`<img class="card-cover" src="${ind.photos[0]}">`:`<div class="card-no-photo">NO PHOTO</div>`}
         <span style="position:absolute;top:6px;left:8px;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:6px;backdrop-filter:blur(4px)">${ind.sex==='F'?'♀':ind.sex==='M'?'♂':'⚲'}</span>
         <button onclick="event.stopPropagation();deleteIndividual('${ind.id}')" style="position:absolute;top:6px;right:8px;background:rgba(239,68,68,.25);border:1px solid rgba(239,68,68,.5);color:#fff;border-radius:6px;width:22px;height:22px;font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)" title="刪除個體">✕</button>
@@ -1039,6 +1073,10 @@ function renderGallery(list){
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
           <span class="badge ${rb.cls}" style="font-size:10px">${rb.txt}</span>
           <span class="badge ${statusBadge[ind.status]}" style="font-size:10px">${statusLabel[ind.status]}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-top:6px" title="${hb.title.replace(/"/g,'&quot;')}">
+          <span style="font-size:10px;color:var(--muted)">健康</span>
+          <span class="badge ${hb.cls}" style="font-size:10px">${hb.txt}</span>
         </div>
       </div>
     </div>`;
@@ -1056,12 +1094,13 @@ function renderTable(list){
   }
   el.innerHTML=`<div style="overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px">
     <table class="data-table">
-      <thead><tr><th>個體編號</th><th>物種</th><th>世代</th><th>性別</th><th>體重</th><th>月齡</th><th>體重狀態</th><th>年齡狀態</th><th>現況</th><th>出生日</th><th>文件號</th><th></th></tr></thead>
+      <thead><tr><th>個體編號</th><th>物種</th><th>世代</th><th>性別</th><th>體重</th><th>月齡</th><th>健康警示</th><th>體重狀態</th><th>年齡狀態</th><th>現況</th><th>出生日</th><th>文件號</th><th></th></tr></thead>
       <tbody>${list.map(ind=>{
         const w=latestWeight(ind.id)||ind.weight;
         const ageM=ageMonths(ind);
         const wb=weightBadge(w,ind.sex);
         const ab=ageBadge(ind.sex,ageM);
+        const hb=healthBadge(ind);
         return`<tr>
           <td onclick="showIndividual('${ind.id}')"><strong style="color:var(--accent2)">${ind.id}</strong></td>
           <td onclick="showIndividual('${ind.id}')">${speciesLabel[ind.species]}</td>
@@ -1069,6 +1108,7 @@ function renderTable(list){
           <td onclick="showIndividual('${ind.id}')">${ind.sex==='F'?'♀ 母':ind.sex==='M'?'♂ 公':'⚲ 未顯'}</td>
           <td onclick="showIndividual('${ind.id}')"><strong style="color:var(--text)">${w}g</strong></td>
           <td onclick="showIndividual('${ind.id}')" style="color:var(--muted)">${ageM==null?'—':ageM+' 個月'}</td>
+          <td onclick="showIndividual('${ind.id}')" title="${hb.title.replace(/"/g,'&quot;')}"><span class="badge ${hb.cls}">${hb.txt}</span></td>
           <td onclick="showIndividual('${ind.id}')"><span class="badge ${wb.cls}">${wb.txt}</span></td>
           <td onclick="showIndividual('${ind.id}')"><span class="badge ${ab.cls}">${ab.txt}</span></td>
           <td onclick="showIndividual('${ind.id}')"><span class="badge ${statusBadge[ind.status]}">${statusLabel[ind.status]}</span></td>
