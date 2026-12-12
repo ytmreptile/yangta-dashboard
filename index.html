@@ -1252,6 +1252,7 @@ function switchTabDirect(tab,preselect){
 function triAssess(ind,logs){
   if(!ind||!logs||logs.length<2) return null;
   const DD_RED=0.15, DD_YEL=0.08, DD_UNDER=0.10; // 回落門檻：紅 / 黃 / 過輕合併消瘦升紅
+  const UNDER_SEVERE=0.85; // 顯著過輕＝低於下限的此比例以下（母<45×0.85=38.25 / 公<30×0.85=25.5）
   const cfg=breedCfg(ind.sex);
   const ws=logs.map(l=>l.weight);
   const wLatest=ws[ws.length-1], wPrev=ws[ws.length-2];
@@ -1291,6 +1292,12 @@ function triAssess(ind,logs){
   }
   let shedEased=false;
   if(recentShed && uSev>0){ uSev--; shedEased=true; }
+  // 使用者規則(2026-12-12)：顯著過輕 + 本期未增重 + 未吃率>50% → 強制🔴。
+  // 三者齊發＝慢性衰弱風險（長期停滯＋嚴重過輕＋持續拒食），用原始未吃率、不受蛻皮緩衝
+  //（蛻皮無法解釋 12 餐沒吃過半＋嚴重過輕＋不長）。F-027 即此型。
+  const severelyUnder = wLatest < cfg.floor*UNDER_SEVERE;
+  const chronicRisk = severelyUnder && wDelta<=0 && uRate!=null && uRate>0.5;
+  if(chronicRisk){ wSev=2; wReasons.push('嚴重過輕（'+wLatest+'g，僅繁殖下限 '+cfg.floor+'g 的 '+Math.round(wLatest/cfg.floor*100)+'%）＋體重停滯（本期未增重、期間僅 '+(wNet>=0?'+':'')+wNet+'g）＋未吃率 '+Math.round(uRate*100)+'%，三者齊發屬慢性衰弱風險'); }
   // 體重結構健康(wSev=0)且「本期體重仍在增加」(wDelta>0)者，單期食慾偏弱視為正常波動不列觀察——
   // 與 verdict「留意是否連續 ≥2 期未吃」一致，避免有吃有長的個體被單期未吃率標黃。
   const wGaining = wDelta>0;
@@ -1303,7 +1310,7 @@ function triAssess(ind,logs){
   let level,verdict;
   if(sev==='red'){
     level='🔴 健康警示';
-    verdict='體重結構出問題：'+wReasons.concat(uReasons).join('、')+'。建議檢查餌料尺寸（是否達頭寬）與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、維持正常餵食頻率），並評估就醫。';
+    verdict='體重結構出問題：'+wReasons.concat(chronicRisk?[]:uReasons).join('、')+'。建議檢查餌料尺寸（是否達頭寬）與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、維持正常餵食頻率），並評估就醫。';
   } else if(sev==='yellow'){
     level=shedEased?'⚠️ 觀察（蛻皮期）':'⚠️ 需觀察';
     if(wSev===0 && uSev>=1){
