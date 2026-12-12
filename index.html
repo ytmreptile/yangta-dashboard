@@ -311,13 +311,17 @@ button:active{opacity:.75}
       </div>
       <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
         <div class="form-group">
-          <label>本期未吃餐數（0–12）</label>
-          <input type="number" id="logUnfed" step="1" min="0" max="12" placeholder="0＝全吃光">
+          <label>本期餵食餐數</label>
+          <input type="number" id="logMeals" step="1" min="1" max="31" placeholder="正常 12／降溫 5–6">
         </div>
         <div class="form-group">
-          <label>蛻皮日期（無則免填）</label>
-          <input type="date" id="logShedDate">
+          <label>其中未吃餐數</label>
+          <input type="number" id="logUnfed" step="1" min="0" placeholder="0＝全吃光">
         </div>
+      </div>
+      <div class="form-group" style="margin-bottom:8px">
+        <label>蛻皮日期（無則免填）</label>
+        <input type="date" id="logShedDate">
       </div>
       <div class="form-group" style="margin-bottom:8px">
         <label>主食內容（點選複數）</label>
@@ -863,12 +867,15 @@ function _compressImage(file,maxEdge,quality){
 const statusLabel={growing:'增重中',ready:'可繁殖',cooling:'冬化中',pairing:'配對中',gravid:'懷卵中',sale:'待售'};
 const statusBadge={growing:'badge-blue',ready:'badge-green',cooling:'badge-purple',pairing:'badge-red',gravid:'badge-yellow',sale:'badge-purple'};
 const appetiteLabel={excellent:'優（爆食）',good:'良（正常）',poor:'差（少量）',refused:'拒食'};
-// 未吃率：本期未吃餐數 ÷ 12（0–12）。回傳 0~1；null＝該筆未記錄未吃數（相容舊「食慾」資料，不偽造）
-function unfedRateOf(l){ const u=l&&l.unfed; return (u!=null&&u!==''&&!isNaN(u))?Math.max(0,Math.min(12,+u))/12:null; }
+// 本期總餵食餐數（未吃率的分母）。有有效正數用之；舊資料無 meals 欄→預設 12（維持原「÷12」行為、不破壞既有記錄）
+function mealsOf(l){ const m=l&&l.meals; return (m!=null&&m!==''&&!isNaN(m)&&+m>0)?Math.round(+m):12; }
+// 未吃率：本期未吃餐數 ÷ 實際餵食餐數。回傳 0~1；null＝該筆未記錄未吃數（相容舊「食慾」資料，不偽造）
+// （降溫減餵期分母非 12：4 週可能只餵 5–6 餐，故分母改用 mealsOf 實際餐數）
+function unfedRateOf(l){ const u=l&&l.unfed; if(u==null||u===''||isNaN(u)) return null; const m=mealsOf(l); return Math.max(0,Math.min(m,+u))/m; }
 // 未吃率顏色門檻：0%綠 / ≤25%正常 / ≤50%黃 / >50%紅（對齊手寫表「整餐沒吃連續≥2次追蹤」）
 function unfedColor(r){ if(r==null) return 'var(--muted)'; if(r<=0) return 'var(--green)'; if(r<=0.25) return 'var(--accent2)'; if(r<=0.5) return 'var(--yellow)'; return 'var(--red)'; }
 // 進食欄位顯示：有未吃數→「未吃 X/12（Y%）」；無→退回舊食慾標籤
-function feedLabel(l){ const r=unfedRateOf(l); if(r!=null) return `未吃 ${+l.unfed}/12（${Math.round(r*100)}%）`; return appetiteLabel[l.appetite]||l.appetite||'—'; }
+function feedLabel(l){ const r=unfedRateOf(l); if(r!=null) return `未吃 ${+l.unfed}/${mealsOf(l)}（${Math.round(r*100)}%）`; return appetiteLabel[l.appetite]||l.appetite||'—'; }
 const speciesLabel={amyae:'棘皮瘤尾守宮',turtle:'星點澤龜'};
 const speciesEmoji={amyae:'',turtle:''};
 
@@ -1269,6 +1276,7 @@ function triAssess(ind,logs){
   const uLast=uAll.length?uAll[uAll.length-1]:null;
   const uRate=uLast?unfedRateOf(uLast):null;
   const uUnfed=uLast?+uLast.unfed:null;
+  const uMeals=uLast?mealsOf(uLast):12;
   const uPrev=uAll.length>=2?unfedRateOf(uAll[uAll.length-2]):null;
   const uTrendTxt=(uRate!=null&&uPrev!=null)?(uRate>uPrev+0.01?'升高':uRate<uPrev-0.01?'下降':'持平'):null;
   // 蛻皮
@@ -1325,7 +1333,7 @@ function triAssess(ind,logs){
       : ('、未吃率低（'+Math.round(uRate*100)+'%）');
     verdict='三指標健康：體重'+wTrend+'（未自峰值明顯回落，現 '+wLatest+'g）'+uTxt+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。';
   }
-  return {wLatest,wDelta,wNet,wTrend,wPeak,drawdown,ddPct,underFloor,floor:cfg.floor,thr,uRate,uUnfed,uTrendTxt,lastShedD,shedDays,recentShed,shedEased,sev,level,verdict};
+  return {wLatest,wDelta,wNet,wTrend,wPeak,drawdown,ddPct,underFloor,floor:cfg.floor,thr,uRate,uUnfed,uMeals,uTrendTxt,lastShedD,shedDays,recentShed,shedEased,sev,level,verdict};
 }
 // 渲染分析卡。mode: 'pdf'（列印 hex 淺底）/ 'screen'（深色主題 CSS var）
 function triAnalysisBlock(a,mode){
@@ -1338,7 +1346,7 @@ function triAnalysisBlock(a,mode){
     <div style="font-size:10px;color:${P.lbl};font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px">三指標交叉分析 · Auto Analysis</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;font-size:11px">
       <div><div style="color:${P.w};font-weight:700;margin-bottom:2px">體重</div><div style="color:${P.txt};line-height:1.5">${a.wLatest}g（${a.wTrend}，前次 ${a.wDelta>=0?'+':''}${a.wDelta}g；期間淨 ${a.wNet>=0?'+':''}${a.wNet}g）${a.ddPct>=5?'<br>自峰值 '+a.wPeak+'g 回落 '+a.ddPct+'%':''}${a.thr?'<br>門檻 '+a.thr+'g · '+(a.wLatest>=a.thr?'已達':'未達'):''}${a.underFloor?'<br>⚠️ 低於下限 '+a.floor+'g':''}</div></div>
-      <div><div style="color:${P.u};font-weight:700;margin-bottom:2px">未吃率</div><div style="color:${P.txt};line-height:1.5">${a.uRate!=null?(Math.round(a.uRate*100)+'%（'+a.uUnfed+'/12'+(a.uTrendTxt?'，較前'+a.uTrendTxt:'')+'）'):'尚無記錄'}</div></div>
+      <div><div style="color:${P.u};font-weight:700;margin-bottom:2px">未吃率</div><div style="color:${P.txt};line-height:1.5">${a.uRate!=null?(Math.round(a.uRate*100)+'%（'+a.uUnfed+'/'+a.uMeals+(a.uTrendTxt?'，較前'+a.uTrendTxt:'')+'）'):'尚無記錄'}</div></div>
       <div><div style="color:${P.s};font-weight:700;margin-bottom:2px">蛻皮</div><div style="color:${P.txt};line-height:1.5">${a.lastShedD?(formatDate(a.lastShedD)+'<br>距今 '+a.shedDays+' 天'):'尚無記錄'}</div></div>
     </div>
     <div style="margin-top:10px;padding:8px 10px;background:${vbg};border-left:3px solid ${col};border-radius:4px;font-size:12px;line-height:1.6;color:${P.vtxt}"><b style="color:${col}">${a.level}</b> — ${a.verdict}</div>
@@ -1995,7 +2003,8 @@ function saveLog(){
   if(!date){toast('請輸入日期');return;}
   const fields={
     individualId:id,date,weight,
-    unfed:(()=>{const v=document.getElementById('logUnfed').value;return v===''?null:Math.max(0,Math.min(12,parseInt(v,10)||0));})(), // 本期未吃餐數 0–12；空＝未記錄
+    meals:(()=>{const v=document.getElementById('logMeals').value;return v===''?null:Math.max(1,parseInt(v,10)||12);})(), // 本期實際餵食餐數（未吃率分母）；空＝未填（視為 12）
+    unfed:(()=>{const mv=document.getElementById('logMeals').value;const m=mv===''?12:Math.max(1,parseInt(mv,10)||12);const v=document.getElementById('logUnfed').value;return v===''?null:Math.max(0,Math.min(m,parseInt(v,10)||0));})(), // 本期未吃餐數 0–餵食餐數；空＝未記錄
     shedDate:document.getElementById('logShedDate').value||'', // 有蛻皮才填日期，無則空
     food:getSelectedChips('foodChips'),
     supplements:getSelectedChips('suppChips'),
@@ -2043,6 +2052,7 @@ function editWeightLog(logId){
   onLogIndividualChange();
   document.getElementById('logDate').value=log.date;
   document.getElementById('logWeight').value=log.weight;
+  document.getElementById('logMeals').value=(log.meals!=null?log.meals:'');
   document.getElementById('logUnfed').value=(log.unfed!=null?log.unfed:'');
   document.getElementById('logShedDate').value=log.shedDate||'';
   setSelectedChips('foodChips',log.food);
@@ -2072,6 +2082,7 @@ function cancelEditLog(){
   document.getElementById('logNotes').value='';
   setSelectedChips('foodChips',['杜比亞']);
   setSelectedChips('suppChips',['Repashy基礎鈣維他']);
+  document.getElementById('logMeals').value='';
   document.getElementById('logUnfed').value='';
   document.getElementById('logShedDate').value='';
   document.getElementById('logDate').value=new Date().toISOString().split('T')[0];
