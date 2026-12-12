@@ -1310,7 +1310,7 @@ function triAssess(ind,logs){
   let level,verdict;
   if(sev==='red'){
     level='🔴 健康警示';
-    verdict='體重結構出問題：'+wReasons.concat(chronicRisk?[]:uReasons).join('、')+'。建議檢查餌料尺寸（是否達頭寬）與 gut-load、安排驗糞，必要時移急救櫃（熱點 30–32°C、維持正常餵食頻率），並評估就醫。';
+    verdict='體重結構出問題：'+wReasons.concat(chronicRisk?[]:uReasons).join('、')+'。建議：停止減餵（恢復正常餵食頻率）、單獨觀察、安排驗糞，並盡快就醫。';
   } else if(sev==='yellow'){
     level=shedEased?'⚠️ 觀察（蛻皮期）':'⚠️ 需觀察';
     if(wSev===0 && uSev>=1){
