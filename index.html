@@ -1291,6 +1291,10 @@ function triAssess(ind,logs){
   }
   let shedEased=false;
   if(recentShed && uSev>0){ uSev--; shedEased=true; }
+  // 體重結構健康(wSev=0)且「本期體重仍在增加」(wDelta>0)者，單期食慾偏弱視為正常波動不列觀察——
+  // 與 verdict「留意是否連續 ≥2 期未吃」一致，避免有吃有長的個體被單期未吃率標黃。
+  const wGaining = wDelta>0;
+  if(wSev===0 && wGaining) uSev=0;
   // ── 交叉綜合：食慾單獨不足以判紅；體重結構健康(wSev=0)時整體封頂為⚠️ ──
   let sevN=Math.max(wSev,uSev);
   if(wSev===0) sevN=Math.min(sevN,1);
@@ -1303,13 +1307,16 @@ function triAssess(ind,logs){
   } else if(sev==='yellow'){
     level=shedEased?'⚠️ 觀察（蛻皮期）':'⚠️ 需觀察';
     if(wSev===0 && uSev>=1){
-      verdict='體重結構健康（'+wTrend+'、未自峰值明顯回落，現 '+wLatest+'g'+(thr?('／門檻 '+thr+'g'+(wLatest>=thr?' 已達':''))+'）':'）')+'，但'+uReasons.join('、')+'，屬單期食慾偏弱。'+(recentShed?('近 '+shedDays+' 天剛蛻皮，蛻皮前後暫時拒食屬正常，'):'')+'持續記錄，留意是否連續 ≥2 期未吃。';
+      verdict='體重仍在健康區間（現 '+wLatest+'g'+(thr?('／門檻 '+thr+'g'+(wLatest>=thr?' 已達':''))+'）':'）')+'、未自峰值明顯回落，惟本期未再增重（'+wTrend+'）且'+uReasons.join('、')+'，屬單期食慾偏弱。'+(recentShed?('近 '+shedDays+' 天剛蛻皮，蛻皮前後暫時拒食屬正常，'):'')+'持續記錄，留意是否連續 ≥2 期未吃。';
     } else {
       verdict='需留意：'+wReasons.concat(uReasons).join('、')+(recentShed?('；近 '+shedDays+' 天內有蛻皮，部分波動可被蛻皮解釋'):'')+'。持續追蹤體重與未吃率，並檢視餌料尺寸與 gut-load。';
     }
   } else {
     level='✅ 狀態良好';
-    verdict='三指標健康：體重'+wTrend+'（未自峰值明顯回落，現 '+wLatest+'g）'+(uRate!=null?('、未吃率低（'+Math.round(uRate*100)+'%）'):'、尚無未吃記錄（建議開始記錄未吃餐數）')+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。';
+    const uTxt = uRate==null ? '、尚無未吃記錄（建議開始記錄未吃餐數）'
+      : uRate>0.25 ? ('、本期未吃率雖 '+Math.round(uRate*100)+'% 偏高，但體重有吃有長、屬正常波動')
+      : ('、未吃率低（'+Math.round(uRate*100)+'%）');
+    verdict='三指標健康：體重'+wTrend+'（未自峰值明顯回落，現 '+wLatest+'g）'+uTxt+(recentShed?('、近 '+shedDays+' 天剛蛻皮'):'')+'。維持現行餵食與環境即可。';
   }
   return {wLatest,wDelta,wNet,wTrend,wPeak,drawdown,ddPct,underFloor,floor:cfg.floor,thr,uRate,uUnfed,uTrendTxt,lastShedD,shedDays,recentShed,shedEased,sev,level,verdict};
 }
